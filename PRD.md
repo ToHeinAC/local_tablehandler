@@ -1,29 +1,150 @@
-# PRD — {product / feature name}
+# PRD — KI-Tabellen (local_tablehandler)
 
-> Template, and the spec Claude builds and reviews against. Fill it in with Claude
-> (`/spec <goal>`, see [docs/HOWTO.md](docs/HOWTO.md) step 2) or by hand.
-> Keep the headings. Each milestone's **Status** line is the only place for progress.
+> The spec Claude builds and reviews against. Keep the headings.
+> Each milestone's **Status** line is the only place for progress.
 
 ## 1. Problem & goal
-{2–3 sentences: what breaks today, what "solved" looks like.}
+Tables in private documents (PDF, scans, images, Office files) are hard to reuse: copying them
+by hand is slow and error-prone, and cloud converters are not allowed for private data. Solved
+means: a user of the internal app suite uploads one document in a Streamlit app, the tables are
+extracted on our own GPU with IBM Granite Docling V2 (2B or 500M, via the Docling library), and
+the user downloads them as XLSX (tables only), Markdown and JSON (whole document). The app runs
+like local_summarizer and local_translator and is listed in local_app-orchestrator.
 
 ## 2. Non-goals
-{Explicitly out of scope, so nothing gets gold-plated.}
+- vLLM or any separate inference server; the model runs in-process via Docling (Transformers).
+- Batch upload, background jobs, queues, an HTTP API or CLI.
+- Storing documents or results after the session; history of past runs.
+- Merging tables that span pages; editing tables in the UI.
+- Automatic GPU picking (summarizer's `gpu_placement.py`), the VRAM/unload panel.
+- Older models (Granite-Docling-258M, SmolDocling) and the standard TableFormer pipeline.
+- Feeding results into a downstream consumer (e.g. a LangGraph agent).
 
 ## 3. Constraints
-{Hard limits only: technical, regulatory, resource, time.}
+- Everything local: documents and model inference never leave the server. Model weights are
+  downloaded once from Hugging Face (`ibm-granite`), then used from the local cache.
+- Model access only through Docling presets `granite_docling_v2_2b` and `granite_docling_v2_500m`
+  (VLM pipeline, inline engine). These apply to PDFs and images; DOCX, XLSX, PPTX and HTML go
+  through Docling's native parsers without a model.
+- Hardware: 2x RTX 4090 (24 GB) shared with the Ollama apps; GPU chosen by
+  `CUDA_VISIBLE_DEVICES`, default `1`.
+- Streamlit on port **8570**, `baseUrlPath="tbl"`, set in `.streamlit/config.toml`, house theme
+  copied from local_translator (see `design-system/ki-tabellen/MASTER.md` override note).
+- Pattern copied from local_translator: `src/app/` package, core/adapters/`ui.py` layers,
+  `auth.py`, `i18n.py` (German default), `theme.py`, `usage.py`. Licenses Apache-2.0 compatible
+  (Docling: MIT; Granite Docling V2: Apache-2.0).
+- Privacy: uploads are written to a temp file and deleted after processing (also on error). Logs
+  and the usage log never contain file names or document content.
+- Tests stay offline: the Docling converter sits behind an adapter and is faked in tests;
+  synthetic `DoclingDocument` fixtures from docling-core.
 
 ## 4. Milestones
 
-### M1 — {name}
-- **Status:** planned <!-- planned | in progress | done (verified by: <tests>) -->
-- **Deliverable:** {what exists at the end}
-- **Acceptance criteria:** {objectively verifiable; each one becomes a test}
-- **Edge cases:** {named, with intended behavior}
-- **Dependencies:** {what must exist first}
+### M1 — PDF to tables, end to end
+- **Status:** in progress: criteria 1-7 and edge cases verified by tests/test_core.py,
+  tests/test_ui.py; criterion 8 (manual GPU check) open
+  <!-- planned | in progress | done (verified by: <tests>) -->
+- **Deliverable:** `uv run streamlit run src/app/ui.py` serves layout A on port 8570 under
+  `/tbl/`: upload one PDF, click "Tabellen extrahieren", see progress, see found tables, download
+  XLSX, Markdown and JSON. Model: Granite Docling V2 2B. Exit button in the sidebar stops the
+  app's own process (SIGTERM to own PID).
+  ```
+  +-------------+------------------------------------+
+  | KI-Tabellen | Dokument hochladen                 |
+  | Modell      | [ Drag & drop  PDF/IMG/DOCX/XLSX ] |
+  | [2B v]      | [ Tabellen extrahieren ]           |
+  |             | ==========>----  Seite 12/40       |
+  | Nutzer: TH  | 3 Tabellen gefunden                |
+  |             | [Tabellen] [Markdown] [JSON] tabs  |
+  |             |  S.2 Tab.1  (st.dataframe)         |
+  | [Beenden]   | [XLSX] [Markdown] [JSON] download  |
+  +-------------+------------------------------------+
+  ```
+- **Acceptance criteria:**
+  1. Core: for a document with n tables, the XLSX export has n sheets, one per table in document
+     order, named `S{page}_T{i}` (page-less tables: `T{i}`), each sheet equal to the table's
+     DataFrame including the header row.
+  2. Core: Markdown and JSON exports equal Docling's `export_to_markdown()` / `export_to_dict()`
+     of the whole document.
+  3. Core: the table summary lists for each table its page, index, row and column count, and
+     caption if present.
+  4. UI (AppTest, faked converter): uploading a PDF and clicking the button shows
+     "3 Tabellen gefunden" and three enabled download buttons with names
+     `<stem>_tabellen.xlsx`, `<stem>.md`, `<stem>.json`.
+  5. The uploaded temp file no longer exists after a successful and after a failed run.
+  6. The converter is created once per process and per model (`st.cache_resource`); concurrent
+     runs are serialized by a lock.
+  7. The exit button sends SIGTERM to `os.getpid()` (test patches `os.kill`).
+  8. Manual check, recorded in the status line: a real 10+ page PDF with tables converts on the
+     GPU and the XLSX opens in Excel/LibreOffice.
+- **Edge cases:**
+  - No tables found: MD and JSON still offered; message "Keine Tabellen gefunden"; XLSX button
+    disabled.
+  - Corrupt, encrypted or mislabeled file: error message naming the file type problem, no stack
+    trace in the UI, temp file deleted.
+  - File above `MAX_UPLOAD_MB` (default 50): rejected by Streamlit (`maxUploadSize`) before
+    processing.
+  - Model weights not cached and no network: error message naming the missing model.
+  - Two tables with the same page and index cannot occur; sheet names stay ≤ 31 characters.
+- **Dependencies:** `uv add docling streamlit openpyxl pandas`.
+
+### M2 — Login, admin exit, German UI, usage counts
+- **Status:** planned
+- **Deliverable:** translator's `auth.py`, `i18n.py`, `usage.py` adapted; app requires login.
+- **Acceptance criteria:**
+  1. Without login only the login form renders; after a valid login the main screen renders.
+  2. The exit button renders only for users in `ADMIN_USERS`; confirm step (Yes/No) before
+     SIGTERM.
+  3. All UI strings come from `i18n.py`; German is the default, English switchable.
+  4. A completed run appends one usage record (user, timestamp, model, page count, table count)
+     and contains no file name or content.
+  5. Every env key read in `config.py` is listed in `.env.example` (test like translator's
+     `ENV_KEYS`).
+- **Edge cases:** wrong password shows an error and no main screen; missing `data/users.json`
+  is seeded from `SEED_PW_*` like the translator.
+- **Dependencies:** M1.
+
+### M3 — Model select box and all input formats
+- **Status:** planned
+- **Deliverable:** sidebar select box "Genau (2B)" / "Schnell (500M)", default from
+  `DEFAULT_MODEL` (2B); uploader accepts PDF, PNG, JPG, TIFF, DOCX, XLSX, PPTX, HTML.
+- **Acceptance criteria:**
+  1. Choosing 500M builds the converter with preset `granite_docling_v2_500m`; 2B with
+     `granite_docling_v2_2b` (asserted on the fake converter's options).
+  2. Only the converter of the selected model stays cached; switching clears the other.
+  3. For each accepted extension the converter is called with the matching Docling input format;
+     DOCX/XLSX/PPTX/HTML runs show "ohne KI-Modell" in the result header.
+  4. The usage record contains the model actually used.
+- **Edge cases:** XLSX input with several sheets: each sheet's table is exported as its own
+  table; image input yields page 1 for all tables.
+- **Dependencies:** M1.
+
+### M4 — Registered in local_app-orchestrator
+- **Status:** planned
+- **Deliverable:** separate commit in `local_app-orchestrator`: `[[apps]]` block in `apps.toml`
+  (`name="KI-Tabellen"`, `port=8570`, `url="https://ai.brenk.com/tbl/"`, `section="Services"`),
+  line in `start-all.sh` (`local_tablehandler|8570|tbl|/tmp/tablehandler-app.log|
+  CUDA_VISIBLE_DEVICES=1 uv run streamlit run src/app/ui.py --server.port 8570
+  --server.headless true`), nginx `location = /tbl` redirect and `location /tbl/` block.
+- **Acceptance criteria:**
+  1. After `./start-all.sh`, its health check on `http://localhost:8570/tbl/` succeeds.
+  2. The orchestrator shows KI-Tabellen as online.
+  3. `nginx -t` passes with the new blocks.
+- **Edge cases:** port 8570 already in use: `start-all.sh` reports the failed health check
+  instead of hanging.
+- **Dependencies:** M2 (login must exist before the app is reachable via nginx).
 
 ## 5. Open risks & assumptions
-{Each with a mitigation or a trigger to revisit.}
+- Granite Docling V2 was released 2026-11-30; accuracy figures are self-reported by IBM.
+  Revisit if table quality on our documents is poor (trigger: M1 manual check).
+- VRAM shared with Ollama apps on GPU 1: the 2B model plus an Ollama model may not fit.
+  Trigger to revisit: CUDA OOM in practice; then move to GPU 0 or add GPU picking.
+- Synchronous processing blocks the session for long documents (≈110 pages); assumed
+  acceptable for one-file-per-run use. Revisit if users hit timeouts.
+- Docling's DataFrame export of merged cells is taken as-is.
 
 ## 6. Definition of done
-{The single checklist that means the whole thing is complete.}
+- M1–M4 status `done` with the tests that verify them; M1 manual check recorded.
+- Full gate passes (`uv run pre-commit run --all-files`, branch coverage ≥ 85 %).
+- README describes setup, env keys and launch; `.env.example` lists every key.
+- App reachable at `/tbl/` via the orchestrator, login required, no document data persisted.
