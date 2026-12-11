@@ -8,7 +8,7 @@ import os
 import signal
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, wait
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -130,7 +130,7 @@ def _convert_with_progress(path: Path, fmt: InputFormat, model: str, lang: str) 
 
 
 def _extract(cfg: Config, upload: UploadedFile, model: str, lang: str) -> None:
-    ext = PurePath(upload.name).suffix[1:].lower()
+    ext = upload.name.rsplit(".", 1)[-1].lower()  # Streamlit's rule: ".pdf" alone is a PDF
     fmt = converter.FORMATS[ext]  # Streamlit rejects other extensions server-side
     with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
         tmp.write(upload.getvalue())  # Docling reads the format from content and extension

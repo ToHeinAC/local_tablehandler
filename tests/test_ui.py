@@ -364,3 +364,14 @@ def test_model_choice_survives_a_language_switch(
     at.file_uploader[0].upload("report.pdf", b"fake", "application/pdf").run()
     at.button(key="extract").click().run()
     assert built == [MODEL_500M]
+
+
+def test_upload_named_only_by_its_extension_converts(
+    install: Any, three_table_doc: DoclingDocument
+) -> None:
+    fake = FakeConverter(three_table_doc)
+    install(fake)
+    at = _run(".pdf")  # Streamlit accepts it; a hidden-file suffix would be ""
+    assert not at.exception
+    assert "3 Tabellen gefunden" in _texts(at)
+    assert fake.paths[0].suffix == ".pdf"
