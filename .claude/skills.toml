@@ -1,0 +1,41 @@
+# Skills vendored from upstream, one best skill per job (docs/architecture.md#skills).
+# Files under .claude/skills/<name>/ are upstream copies: change them here, not by hand.
+# Update: set `ref` to a newer release commit, run `uv run python scripts/sync_skills.py`,
+# review `git diff`. Who may invoke each skill: "skillOverrides" in .claude/settings.json.
+# `exclude` paths are relative to each skill folder. Licenses: THIRD_PARTY_NOTICES.md.
+
+[[source]]
+repo = "https://github.com/mattpocock/skills"
+ref = "d1478fcb140db0b93c0c8df17bcfd311844749d0" # v1.3.2
+skills = [
+  "skills/productivity/grilling",
+  "skills/productivity/grill-me",
+  "skills/productivity/handoff",
+  "skills/engineering/tdd",
+  "skills/engineering/codebase-design", # tdd consults it for seams and module depth
+  "skills/engineering/diagnosing-bugs",
+]
+exclude = ["agents"] # Codex UI metadata
+
+[[source]]
+repo = "https://github.com/obra/superpowers"
+ref = "22f0b463e7a5e579904dd6211a520321035526f7" # v7.0.2
+skills = ["skills/receiving-code-review"]
+
+[[source]]
+repo = "https://github.com/DietrichGebert/ponytail"
+ref = "7801d061243d7b753bad0e0b3c057cd250b11755" # v5.3.3
+skills = ["skills/ponytail", "skills/ponytail-review", "skills/ponytail-audit"]
+
+[[source]]
+repo = "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill"
+ref = "11ca2b3bdd555649f278ee348c32a9302b24dcf1" # main after v2.15.0: PySide6 stack, path fixes
+skills = [".claude/skills/ui-ux-pro-max"]
+exclude = [ # upstream's own tests and data-validation inputs, never read by a search
+  "scripts/tests",
+  "scripts/validate_data.py",
+  "data/catalog-summary.json",
+  "data/data-provenance.json",
+  "data/google-font-licenses.json",
+  "data/phosphor-icons-upstream.json",
+]
