@@ -110,9 +110,9 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
 ### M3 — Model select box and all input formats
 - **Status:** in progress: criteria 1-4 and the XLSX edge case verified by tests/test_ui.py,
   tests/test_converter.py (real offline Docling runs on DOCX/XLSX/PPTX/HTML),
-  tests/test_config_auth.py; native runs log `model: null`; a file whose content is another
-  format than its extension is rejected. Image edge case (page 1 for all tables) open: needs the
-  VLM, check it with the M1 manual GPU run
+  tests/test_config_auth.py; a file whose content is another format than its extension is
+  rejected. Image edge case open: Docling's page count (1 per image, 1 per TIFF frame) was
+  checked offline, the table pages need the VLM; check them with the M1 manual GPU run
 - **Deliverable:** sidebar select box "Genau (2B)" / "Schnell (500M)", default from
   `DEFAULT_MODEL` (2B); uploader accepts PDF, PNG, JPG, TIFF, DOCX, XLSX, PPTX, HTML.
 - **Acceptance criteria:**
@@ -121,13 +121,19 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
   2. Only the converter of the selected model stays cached; switching clears the other.
   3. For each accepted extension the converter is called with the matching Docling input format;
      DOCX/XLSX/PPTX/HTML runs show "ohne KI-Modell" in the result header.
-  4. The usage record contains the model actually used.
+  4. The usage record contains the model actually used; `null` for DOCX/XLSX/PPTX/HTML runs,
+     which use no model.
 - **Edge cases:** XLSX input with several sheets: each sheet's table is exported as its own
-  table; image input yields page 1 for all tables.
+  table; a single image yields page 1 for all tables, a multi-page TIFF one page per frame.
 - **Dependencies:** M1.
 
 ### M4 — Registered in local_app-orchestrator
-- **Status:** planned
+- **Status:** in progress: apps.toml block, start-all.sh line and nginx blocks written in
+  local_app-orchestrator (its tests/test_registry.py checks the block); the start-all.sh line
+  uses `env CUDA_VISIBLE_DEVICES=1 …`, because nohup can't run a bare `VAR=1` prefix; the
+  health check got `curl -m 2` so a silent process on 8570 can't hang it; the nginx block sets
+  `client_max_body_size 51m` (nginx's default 1m would block uploads). Criteria 1-3 open: need
+  the server and the proxy
 - **Deliverable:** separate commit in `local_app-orchestrator`: `[[apps]]` block in `apps.toml`
   (`name="KI-Tabellen"`, `port=8570`, `url="https://ai.brenk.com/tbl/"`, `section="Services"`),
   line in `start-all.sh` (`local_tablehandler|8570|tbl|/tmp/tablehandler-app.log|
