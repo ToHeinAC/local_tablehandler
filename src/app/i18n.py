@@ -19,7 +19,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "No seed passwords found. Set {vars} in .env (see .env.example).",
     },
     # sidebar
-    "model": {"de": "Modell: {name}", "en": "Model: {name}"},
+    "model": {"de": "Modell", "en": "Model"},
+    "model_2b": {"de": "Genau (2B)", "en": "Accurate (2B)"},
+    "model_500m": {"de": "Schnell (500M)", "en": "Fast (500M)"},
     "signed_in_as": {"de": "Angemeldet als {user}", "en": "Signed in as {user}"},
     "logout": {"de": "Abmelden", "en": "Sign out"},
     "exit": {"de": "App beenden", "en": "Stop app"},
@@ -30,13 +32,17 @@ STRINGS: dict[str, dict[str, str]] = {
     "model_loading": {"de": "Modell wird geladen …", "en": "Loading model …"},
     # main
     "upload_header": {"de": "Dokument hochladen", "en": "Upload document"},
-    "upload_label": {"de": "PDF-Dokument", "en": "PDF document"},
+    "upload_label": {
+        "de": "Dokument: PDF, Bild (PNG, JPG, TIFF), DOCX, XLSX, PPTX oder HTML",
+        "en": "Document: PDF, image (PNG, JPG, TIFF), DOCX, XLSX, PPTX or HTML",
+    },
     "extract": {"de": "Tabellen extrahieren", "en": "Extract tables"},
     "waiting_gpu": {"de": "Warte auf die GPU …", "en": "Waiting for the GPU …"},
     "page_progress": {"de": "Seite {done}/{total}", "en": "Page {done}/{total}"},
     "tables_found": {"de": "{n} Tabellen gefunden", "en": "{n} tables found"},
     "table_found": {"de": "1 Tabelle gefunden", "en": "1 table found"},
     "no_tables": {"de": "Keine Tabellen gefunden", "en": "No tables found"},
+    "no_model": {"de": "ohne KI-Modell", "en": "without AI model"},
     "tab_tables": {"de": "Tabellen", "en": "Tables"},
     "table_line": {
         "de": "**{page}Tab.{index}** · {rows} Zeilen, {cols} Spalten{caption}",
@@ -49,8 +55,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Model {model} is not available locally and cannot be loaded.",
     },
     "err_unreadable": {
-        "de": "Die Datei ist keine lesbare PDF (beschädigt, verschlüsselt oder falscher Typ).",
-        "en": "The file is not a readable PDF (corrupt, encrypted or wrong type).",
+        "de": "Die Datei lässt sich nicht als {kind} lesen (beschädigt, verschlüsselt oder falscher"
+        " Dateityp).",
+        "en": "The file cannot be read as {kind} (corrupt, encrypted or wrong file type).",
     },
     "err_failed": {"de": "Die Verarbeitung ist fehlgeschlagen.", "en": "Processing failed."},
 }

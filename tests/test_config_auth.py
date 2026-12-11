@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.auth import SEED_USERS, ensure_seeded, verify
-from app.config import DEFAULT_DATA_DIR, load_config
+from app.config import DEFAULT_DATA_DIR, MODEL_2B, MODEL_500M, load_config
 
 ENV_EXAMPLE = Path(__file__).parents[1] / ".env.example"
 
@@ -48,6 +48,14 @@ def test_config_defaults_and_overrides(tmp_path: Path) -> None:
     cfg = load_config({"ADMIN_USERS": "A, B C,", "DATA_DIR": str(tmp_path)})
     assert (cfg.admins, cfg.data_dir) == (("A", "B C"), tmp_path)
     assert load_config({"ADMIN_USERS": " ", "DATA_DIR": ""}) == load_config({})
+
+
+def test_default_model_is_2b_unless_set() -> None:
+    assert load_config({}).default_model == MODEL_2B
+    assert load_config({"DEFAULT_MODEL": " 500M "}).default_model == MODEL_500M
+    assert load_config({"DEFAULT_MODEL": "2b"}).default_model == MODEL_2B
+    with pytest.raises(ValueError, match="DEFAULT_MODEL"):
+        load_config({"DEFAULT_MODEL": "7b"})
 
 
 def test_seeding_hashes_passwords_and_verify_checks_them(tmp_path: Path) -> None:

@@ -1,13 +1,13 @@
 # KI-Tabellen (local_tablehandler)
 
-Streamlit app that extracts tables from a private PDF on our own GPU with IBM Granite Docling V2
-(via the [Docling](https://github.com/docling-project/docling) library) and offers them as XLSX
+Streamlit app that extracts tables from a private document on our own GPU with IBM Granite Docling
+V2 (via the [Docling](https://github.com/docling-project/docling) library) and offers them as XLSX
 (one sheet per table), plus the whole document as Markdown and JSON. Nothing leaves the server;
 the upload is written to a temp file and deleted after processing. Spec and milestone status:
 [PRD.md](PRD.md).
 
-Status: M1 (PDF to tables, model Granite Docling V2 2B) and M2 (login, admin exit, German/English
-UI, usage log). Model choice and other input formats follow in M3.
+Status: M1 (PDF to tables), M2 (login, admin exit, German/English UI, usage log) and M3 (model
+choice 2B/500M, PDF, images, DOCX, XLSX, PPTX and HTML input).
 
 ## Setup
 
@@ -16,9 +16,10 @@ Requirements: [uv](https://docs.astral.sh/uv/), git, an NVIDIA GPU with CUDA.
 1. `uv sync && uv run pre-commit install`
 2. `cp .env.example .env` and set at least one `SEED_PW_*` password: on the first start the
    accounts are hashed into `data/users.json` (delete that file to re-seed).
-3. First run only: the model weights (`ibm-granite`, preset `granite_docling_v2_2b`) are
-   downloaded from Hugging Face into the local cache on the first conversion. Without network
-   and without cached weights the app shows an error naming the missing model.
+3. First run only: the model weights (`ibm-granite`, presets `granite_docling_v2_2b` and
+   `granite_docling_v2_500m`) are downloaded from Hugging Face into the local cache on the first
+   PDF or image conversion with that model. Without network and without cached weights the app
+   shows an error naming the missing model.
 
 ## Run
 
@@ -32,12 +33,16 @@ users in `ADMIN_USERS` the sidebar shows **App beenden**; after a Yes/No confirm
 app's own process (SIGTERM to its PID). The sidebar also switches the UI between German and
 English.
 
-Each completed run appends one line to `data/usage.jsonl`: time, user, model, page count and
-table count; no file name or content.
+Each completed run appends one line to `data/usage.jsonl`: time, user, model (`null` for runs
+without a model), page count and table count; no file name or content.
 
-Use: upload one PDF, click **Tabellen extrahieren**, watch the page progress, check the tables in
-the tabs, download `<name>_tabellen.xlsx`, `<name>.md` or `<name>.json`. Sheets are named
-`S{page}_T{i}` (table *i* on page *page*). Without tables the XLSX download is disabled.
+Use: pick the model in the sidebar (**Genau (2B)** or **Schnell (500M)**), upload one PDF, image
+(PNG, JPG, TIFF), DOCX, XLSX, PPTX or HTML file, click **Tabellen extrahieren**, watch the page
+progress, check the tables in the tabs, download `<name>_tabellen.xlsx`, `<name>.md` or
+`<name>.json`. Only PDFs and images use the model; DOCX, XLSX, PPTX and HTML are read by Docling's
+own parsers ("ohne KI-Modell" in the result). Sheets are named `S{page}_T{i}` (table *i* on page
+*page*; for XLSX input each sheet is a page). Without tables the XLSX download is disabled. A file
+whose content doesn't match its extension is rejected.
 
 ## Environment
 
@@ -47,6 +52,7 @@ the tabs, download `<name>_tabellen.xlsx`, `<name>.md` or `<name>.json`. Sheets 
 | `SEED_PW_HEIN`, `SEED_PW_GAST`, `SEED_PW_BRENK` | none | First-start passwords for the accounts |
 | `ADMIN_USERS` | `T. Hein` | Comma-separated users who see the exit button |
 | `DATA_DIR` | `<repo>/data` | Folder for `users.json` and `usage.jsonl` |
+| `DEFAULT_MODEL` | `2b` | Preselected model: `2b` or `500m` |
 
 Keys go in `.env` (see [.env.example](.env.example)).
 
@@ -54,7 +60,7 @@ Keys go in `.env` (see [.env.example](.env.example)).
 
 ```
 src/app/core.py       pure logic: table summary, XLSX/Markdown/JSON exports
-src/app/converter.py  Docling adapter: VLM converter per model, conversion lock, error keys
+src/app/converter.py  Docling adapter: accepted formats, converter per model, lock, error keys
 src/app/config.py     env keys (pure);  i18n.py  German/English UI strings (pure)
 src/app/auth.py       user store adapter (bcrypt hashes in data/users.json)
 src/app/usage.py      usage log adapter (data/usage.jsonl)

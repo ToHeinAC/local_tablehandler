@@ -1,4 +1,4 @@
-"""KI-Tabellen: upload one PDF, extract its tables with Granite Docling, download the results.
+"""KI-Tabellen: upload one document, extract its tables with Docling, download the results.
 
 Every user-facing string comes from ``i18n`` (German default, English via the sidebar toggle).
 """
@@ -8,24 +8,24 @@ import os
 import signal
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, wait
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 import streamlit as st
+from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter
 from dotenv import load_dotenv
 from streamlit.runtime.uploaded_file_manager import UploadedFile
 
 from app import auth, converter, core, usage
-from app.config import Config, load_config
+from app.config import MODELS, Config, load_config
 from app.i18n import DEFAULT_LANG, LANGUAGES, t
 
-MODEL = converter.MODEL_2B
-MODEL_LABEL = "Granite Docling V2 2B"
+_MODEL_KEYS = {preset: key for key, preset in MODELS.items()}  # preset -> "2b" / "500m"
 _log = logging.getLogger(__name__)
 
 
-@st.cache_resource(show_spinner=False)
+@st.cache_resource(show_spinner=False, max_entries=1)  # switching models drops the other one
 def _converter(model: str) -> DocumentConverter:
     return converter.build_converter(model)
 
@@ -83,9 +83,20 @@ def _exit_control(lang: str) -> None:
         st.rerun()
 
 
-def _sidebar(cfg: Config, lang: str) -> None:
+def _sidebar(cfg: Config, lang: str) -> str:
+    """Render the sidebar; return the selected model preset."""
     st.sidebar.header(t("app_title", lang))
-    st.sidebar.caption(t("model", lang, name=MODEL_LABEL))
+    options = list(MODELS.values())
+    # One widget per language: Streamlit doesn't resend an unchanged value, so a shared widget
+    # would keep showing the old language's label. The choice itself lives in "chosen_model".
+    model: str = st.sidebar.selectbox(
+        t("model", lang),
+        options,
+        index=options.index(_state().get("chosen_model", cfg.default_model)),
+        format_func=lambda preset: t(f"model_{_MODEL_KEYS[preset]}", lang),
+        key=f"model_{lang}",
+    )
+    _state()["chosen_model"] = model
     st.sidebar.divider()
     user = _state()["user"]
     st.sidebar.caption(t("signed_in_as", lang, user=user))
@@ -96,9 +107,10 @@ def _sidebar(cfg: Config, lang: str) -> None:
     _language_toggle(st.sidebar)
     if user in cfg.admins:
         _exit_control(lang)
+    return model
 
 
-def _convert_with_progress(path: Path, lang: str) -> Any:
+def _convert_with_progress(path: Path, fmt: InputFormat, model: str, lang: str) -> Any:
     bar = st.progress(0.0, text=t("waiting_gpu", lang))
     pages = {"done": 0, "total": 0}
 
@@ -106,9 +118,9 @@ def _convert_with_progress(path: Path, lang: str) -> Any:
         pages.update(done=done, total=total)
 
     with st.spinner(t("model_loading", lang)):
-        conv = _converter(MODEL)
+        conv = _converter(model)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(converter.convert, conv, path, MODEL, on_page)
+        future = pool.submit(converter.convert, conv, path, fmt, model, on_page)
         while wait([future], timeout=0.25).not_done:
             if pages["total"]:
                 text = t("page_progress", lang, done=pages["done"], total=pages["total"])
@@ -117,12 +129,15 @@ def _convert_with_progress(path: Path, lang: str) -> Any:
     return future.result()
 
 
-def _extract(cfg: Config, upload: UploadedFile, lang: str) -> None:
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-        tmp.write(upload.getvalue())
+def _extract(cfg: Config, upload: UploadedFile, model: str, lang: str) -> None:
+    ext = PurePath(upload.name).suffix[1:].lower()
+    fmt = converter.FORMATS[ext]  # Streamlit rejects other extensions server-side
+    with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
+        tmp.write(upload.getvalue())  # Docling reads the format from content and extension
     path = Path(tmp.name)
+    native = fmt in converter.NATIVE
     try:
-        doc = _convert_with_progress(path, lang)
+        doc = _convert_with_progress(path, fmt, model, lang)
     except converter.ConversionFailed as exc:
         _state().pop("result", None)
         st.error(t(exc.key, lang, **exc.fmt))
@@ -137,15 +152,16 @@ def _extract(cfg: Config, upload: UploadedFile, lang: str) -> None:
             "xlsx": core.to_xlsx(doc),
             "md": core.to_markdown(doc),
             "json": core.to_json(doc),
+            "native": native,
         }
     except Exception as exc:  # e.g. openpyxl rejects control characters; no trace in the UI
         _log.error("export failed: %s", type(exc).__name__)
         _state().pop("result", None)
         st.error(t("err_failed", lang))
         return
-    usage.log_event(
-        cfg.data_dir, "run", _state()["user"], model=MODEL, pages=len(doc.pages), tables=len(tables)
-    )
+    used = None if native else model
+    user = _state()["user"]
+    usage.log_event(cfg.data_dir, "run", user, model=used, pages=len(doc.pages), tables=len(tables))
 
 
 def _show_tables(tables: list[core.TableSummary], lang: str) -> None:
@@ -160,10 +176,11 @@ def _show_tables(tables: list[core.TableSummary], lang: str) -> None:
 def _show_result(result: dict[str, Any], lang: str) -> None:
     tables: list[core.TableSummary] = result["tables"]
     n = len(tables)
+    note = f" · {t('no_model', lang)}" if result["native"] else ""
     if n:
-        st.success(t("table_found", lang) if n == 1 else t("tables_found", lang, n=n))
+        st.success((t("table_found", lang) if n == 1 else t("tables_found", lang, n=n)) + note)
     else:
-        st.info(t("no_tables", lang))
+        st.info(t("no_tables", lang) + note)
     tab_tables, tab_md, tab_json = st.tabs([t("tab_tables", lang), "Markdown", "JSON"])
     with tab_tables:
         _show_tables(tables, lang)
@@ -186,14 +203,14 @@ def main() -> None:
     lang = _state().setdefault("ui_lang", DEFAULT_LANG)
     st.set_page_config(page_title=t("app_title", lang), layout="wide")
     _login_gate(cfg, lang)
-    _sidebar(cfg, lang)
+    model = _sidebar(cfg, lang)
     st.header(t("upload_header", lang))
-    upload = st.file_uploader(t("upload_label", lang), type=["pdf"])
+    upload = st.file_uploader(t("upload_label", lang), type=list(converter.FORMATS))
     if upload is None:
         _state().pop("result", None)
         return
     if st.button(t("extract", lang), key="extract", type="primary"):
-        _extract(cfg, upload, lang)
+        _extract(cfg, upload, model, lang)
     if "result" in _state():
         _show_result(_state()["result"], lang)
 

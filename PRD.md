@@ -108,7 +108,11 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
 - **Dependencies:** M1.
 
 ### M3 — Model select box and all input formats
-- **Status:** planned
+- **Status:** in progress: criteria 1-4 and the XLSX edge case verified by tests/test_ui.py,
+  tests/test_converter.py (real offline Docling runs on DOCX/XLSX/PPTX/HTML),
+  tests/test_config_auth.py; native runs log `model: null`; a file whose content is another
+  format than its extension is rejected. Image edge case (page 1 for all tables) open: needs the
+  VLM, check it with the M1 manual GPU run
 - **Deliverable:** sidebar select box "Genau (2B)" / "Schnell (500M)", default from
   `DEFAULT_MODEL` (2B); uploader accepts PDF, PNG, JPG, TIFF, DOCX, XLSX, PPTX, HTML.
 - **Acceptance criteria:**
