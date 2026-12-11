@@ -1,61 +1,63 @@
-# claude-dev-schema
+# KI-Tabellen (local_tablehandler)
 
-A GitHub template for Python projects built with Claude Code. It follows the
-[Claude Code best practices](https://code.claude.com/docs/en/best-practices): a short instruction
-file with only what Claude can't see in the code, one executable quality gate as the definition of
-done, and hooks only for the rules that can't have exceptions. Everything else is left to Claude
-Code's defaults.
+Streamlit app that extracts tables from a private PDF on our own GPU with IBM Granite Docling V2
+(via the [Docling](https://github.com/docling-project/docling) library) and offers them as XLSX
+(one sheet per table), plus the whole document as Markdown and JSON. Nothing leaves the server;
+the upload is written to a temp file and deleted after processing. Spec and milestone status:
+[PRD.md](PRD.md).
 
-## What a new project gets
+Status: M1 (PDF to tables, model Granite Docling V2 2B). Login, model choice and other input
+formats follow in M2 and M3.
 
-- **A spec-first loop.** `/spec` interviews you and writes `PRD.md` with testable milestones.
-  Claude builds one milestone per session, test first, and a read-only reviewer checks the result.
-- **One quality gate** (ruff, pyright strict, pytest with 85 % branch coverage, secret scan) that
-  runs when Claude stops, on every commit and in CI.
-- **One skill per job** from superpowers, Matt Pocock's skills, ponytail and UI UX Pro Max,
-  pinned to releases and capped at about 200 tokens per session.
-- **Small code by default:** reuse before new code, nothing nobody asked for (ponytail rules).
-- **Clean UI** for apps with an interface: one design system, wireframes before screens, and
-  accessibility as part of done.
-- **A harness that stays current:** `/harness-review` checks Anthropic's guidance and the skill
-  releases every month.
+## Setup
 
-**Start here: [docs/PLAYBOOK.md](docs/PLAYBOOK.md) (one page). Step by step with reasons:
-[docs/HOWTO.md](docs/HOWTO.md).**
+Requirements: [uv](https://docs.astral.sh/uv/), git, an NVIDIA GPU with CUDA.
 
-## Quickstart
+1. `uv sync && uv run pre-commit install`
+2. First run only: the model weights (`ibm-granite`, preset `granite_docling_v2_2b`) are
+   downloaded from Hugging Face into the local cache on the first conversion. Without network
+   and without cached weights the app shows an error naming the missing model.
 
-1. On GitHub, click **Use this template**, then clone your new repository.
-2. `uv sync && uv run pre-commit install`
-3. `uv run pre-commit run --all-files` must pass.
-4. Set `name` and `description` in `pyproject.toml`, then start `claude` in the repo.
+## Run
 
-Requirements: [uv](https://docs.astral.sh/uv/), git and Claude Code. uv installs Python itself.
+```bash
+CUDA_VISIBLE_DEVICES=1 uv run streamlit run src/app/ui.py
+```
+
+Open <http://localhost:8570/tbl/>. Port, path (`baseUrlPath = "tbl"`), upload limit (50 MB) and
+the house theme are set in [.streamlit/config.toml](.streamlit/config.toml). The sidebar button
+**Beenden** stops the app's own process (SIGTERM to its PID).
+
+Use: upload one PDF, click **Tabellen extrahieren**, watch the page progress, check the tables in
+the tabs, download `<name>_tabellen.xlsx`, `<name>.md` or `<name>.json`. Sheets are named
+`S{page}_T{i}` (table *i* on page *page*). Without tables the XLSX download is disabled.
+
+## Environment
+
+| Key | Default | Meaning |
+|---|---|---|
+| `CUDA_VISIBLE_DEVICES` | `1` (set in the launch command) | GPU the model runs on |
+
+The app reads no other keys yet; `.env.example` lists keys as they are added (M2).
 
 ## Layout
 
 ```
-AGENTS.md            facts and rules for AI coding tools (Claude Code via CLAUDE.md, Codex natively)
-CLAUDE.md            imports AGENTS.md
-PRD.md               spec template: goals, non-goals, milestones with status and acceptance criteria
-docs/PLAYBOOK.md     one-page usage playbook: every command, in order
-docs/HOWTO.md        step-by-step workflow with reasons
-docs/architecture.md code layers, gate flow, harness design decisions
-docs/harness-review.md review state and decision log of /harness-review
-src/app/             code (the slugify example is a placeholder); UI goes in src/app/ui/
-tests/               pytest suite (offline), the docs checks and the skill checks
-scripts/sync_skills.py           copies the vendored skills from upstream at the pinned refs
-.claude/settings.json            shared permissions, hooks and skill visibility (skillOverrides)
-.claude/hooks/                   format-on-edit, Stop-gate and review-reminder scripts (tested)
-.claude/skills.toml              vendored skills: upstream repo, pinned commit, paths
-.claude/skills/                  this repo's skills (spec, commit-git, harness-review) and the vendored ones
-.claude/rules/ui.md              UI rules, loaded only when Claude touches UI files
-.claude/agents/reviewer.md       read-only reviewer that checks a diff against PRD.md
-.pre-commit-config.yaml          the quality gate
-.github/workflows/ci.yml         runs the gate on Python 3.11 and 3.14
+src/app/core.py       pure logic: table summary, XLSX/Markdown/JSON exports
+src/app/converter.py  Docling adapter: VLM converter per model, conversion lock, error messages
+src/app/ui.py         Streamlit screen (layout A in PRD.md)
+.streamlit/config.toml  port 8570, /tbl, upload limit, theme
+tests/                offline pytest suite; Docling is faked, documents are synthetic
+design-system/        design system (house theme override)
 ```
 
-## Where each rule is enforced
+## Development
+
+Built from the claude-dev-schema template: spec-first milestones in [PRD.md](PRD.md), one quality
+gate (`uv run pre-commit run --all-files`), usage in [docs/PLAYBOOK.md](docs/PLAYBOOK.md) and
+[docs/HOWTO.md](docs/HOWTO.md), code layers in [docs/architecture.md](docs/architecture.md).
+
+### Where each rule is enforced
 
 | Rule | Edit hook | Stop hook | Commit | CI |
 |---|---|---|---|---|
@@ -72,7 +74,7 @@ can't pass `--no-verify`, and asks before `git push`. The numbers live in `pypro
 rules (tests first, docs in the same change) are in [AGENTS.md](AGENTS.md) and are checked in review.
 Details: [docs/architecture.md](docs/architecture.md).
 
-## Skills, agents and add-ons
+### Skills, agents and add-ons
 
 One skill per job, vendored from four collections at pinned releases
 ([why these](docs/architecture.md#skills), [how to use them](docs/PLAYBOOK.md#commands-by-situation)).

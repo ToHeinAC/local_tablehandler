@@ -1,0 +1,19 @@
+# House theme shared with local_translator (design-system/ki-tabellen/MASTER.md override note).
+[theme]
+primaryColor             = "#234637"
+backgroundColor          = "#f6f7f2"
+secondaryBackgroundColor = "#eaf0ec"
+textColor                = "#1a1f1c"
+font                     = "sans serif"
+
+[server]
+port = 8570
+# Served under https://ai.brenk.com/tbl/ by the nginx reverse proxy. This must match the proxy's
+# path, or the app renders blank.
+baseUrlPath = "tbl"
+enableXsrfProtection = true
+# MAX_UPLOAD_MB: larger files are rejected by Streamlit before processing.
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false
