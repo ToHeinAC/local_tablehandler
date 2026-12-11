@@ -26,6 +26,15 @@ commit of each vendored skill is in [.claude/skills.toml](.claude/skills.toml).
 - Source: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
 - License: MIT, Copyright (c) 2024 Next Level Builder
 
+## Example documents
+Sample inputs in `examples/` for manual checks; not used by the tests.
+- `StrlSchV.pdf`: Strahlenschutzverordnung, from https://www.gesetze-im-internet.de (Bundesamt
+  für Justiz), as of 23.10.2024. Official work (amtliches Werk, § 5 UrhG), not copyrighted.
+- `sample-tables.pdf`: "Design and build accessible PDF tables, sample tables", Ted Page, 2012.
+  License: not verified.
+- `embedded-images-tables.pdf`: one page of O. Sanni et al., Data in Brief 22 (2018) 451-457,
+  doi:10.1016/j.dib.2018.11.134, Elsevier. License: not verified.
+
 ## MIT License text
 
 Applies to each source above, with its copyright line:

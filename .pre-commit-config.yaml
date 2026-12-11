@@ -7,7 +7,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-        exclude: ^\.claude/skills/ui-ux-pro-max/data/google-fonts\.csv$ # pinned, 0.75 MB
+        # pinned font list (0.75 MB); sample law text for manual checks (0.9 MB)
+        exclude: ^(\.claude/skills/ui-ux-pro-max/data/google-fonts\.csv|examples/StrlSchV\.pdf)$
       - id: check-merge-conflict
       - id: check-toml
       - id: check-yaml

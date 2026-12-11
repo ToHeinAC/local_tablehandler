@@ -68,6 +68,7 @@ src/app/ui.py         Streamlit screen (layout A in PRD.md)
 .streamlit/config.toml  port 8570, /tbl, upload limit, theme
 tests/                offline pytest suite; Docling is faked, documents are synthetic
 design-system/        design system (house theme override)
+examples/             sample documents for manual checks (sources: THIRD_PARTY_NOTICES.md)
 ```
 
 ## Development
