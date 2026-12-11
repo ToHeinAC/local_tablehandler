@@ -1,5 +1,9 @@
-"""KI-Tabellen: upload one PDF, extract its tables with Granite Docling, download the results."""
+"""KI-Tabellen: upload one PDF, extract its tables with Granite Docling, download the results.
 
+Every user-facing string comes from ``i18n`` (German default, English via the sidebar toggle).
+"""
+
+import logging
 import os
 import signal
 import tempfile
@@ -9,84 +13,160 @@ from typing import Any
 
 import streamlit as st
 from docling.document_converter import DocumentConverter
+from dotenv import load_dotenv
 from streamlit.runtime.uploaded_file_manager import UploadedFile
 
-from app import converter, core
+from app import auth, converter, core, usage
+from app.config import Config, load_config
+from app.i18n import DEFAULT_LANG, LANGUAGES, t
 
 MODEL = converter.MODEL_2B
 MODEL_LABEL = "Granite Docling V2 2B"
+_log = logging.getLogger(__name__)
 
 
-@st.cache_resource(show_spinner="Modell wird geladen …")
+@st.cache_resource(show_spinner=False)
 def _converter(model: str) -> DocumentConverter:
     return converter.build_converter(model)
 
 
-def _sidebar() -> None:
-    st.sidebar.header("KI-Tabellen")
-    st.sidebar.caption(f"Modell: {MODEL_LABEL}")
-    st.sidebar.divider()
-    if st.sidebar.button("Beenden", key="exit", help="Beendet die App für alle Nutzer"):
+def _state() -> Any:
+    return st.session_state
+
+
+def _language_toggle(container: Any) -> None:
+    other = next(code for code in LANGUAGES if code != _state()["ui_lang"])
+    if container.button(LANGUAGES[other], key="lang"):
+        _state()["ui_lang"] = other
+        st.rerun()
+
+
+def _login_gate(cfg: Config, lang: str) -> None:
+    """Show the sign-in form and stop the script until a user is signed in."""
+    if _state().get("user"):
+        return
+    try:
+        auth.ensure_seeded(cfg.data_dir, os.environ)
+    except RuntimeError:
+        st.error(t("seed_missing", lang, vars=" / ".join(auth.SEED_USERS.values())))
+        st.stop()
+    _left, mid, _right = st.columns([1, 1.4, 1])
+    with mid:
+        st.markdown(f"## {t('app_title', lang)}")
+        st.caption(t("sign_in_hint", lang))
+        with st.form("login_form"):
+            username = st.text_input(t("username", lang), key="username")
+            password = st.text_input(t("password", lang), type="password", key="password")
+            submitted = st.form_submit_button(t("sign_in", lang), type="primary", key="login")
+        if submitted and auth.verify(cfg.data_dir, username, password):
+            _state()["user"] = username
+            st.rerun()
+        elif submitted:
+            st.error(t("bad_credentials", lang))
+        _language_toggle(mid)
+    st.stop()
+
+
+def _exit_control(lang: str) -> None:
+    """Admin-only exit with a Yes/No confirm step; Yes stops this app's own process."""
+    if not _state().get("confirm_exit"):
+        if st.sidebar.button(t("exit", lang), key="exit", help=t("exit_help", lang)):
+            _state()["confirm_exit"] = True
+            st.rerun()
+        return
+    st.sidebar.warning(t("exit_confirm", lang))
+    yes, no = st.sidebar.columns(2)
+    if yes.button(t("yes", lang), key="exit_yes", type="primary"):
         os.kill(os.getpid(), signal.SIGTERM)
+    if no.button(t("no", lang), key="exit_no"):
+        _state()["confirm_exit"] = False
+        st.rerun()
 
 
-def _convert_with_progress(path: Path) -> Any:
-    bar = st.progress(0.0, text="Warte auf die GPU …")
+def _sidebar(cfg: Config, lang: str) -> None:
+    st.sidebar.header(t("app_title", lang))
+    st.sidebar.caption(t("model", lang, name=MODEL_LABEL))
+    st.sidebar.divider()
+    user = _state()["user"]
+    st.sidebar.caption(t("signed_in_as", lang, user=user))
+    if st.sidebar.button(t("logout", lang), key="logout"):
+        _state().clear()
+        _state()["ui_lang"] = lang
+        st.rerun()
+    _language_toggle(st.sidebar)
+    if user in cfg.admins:
+        _exit_control(lang)
+
+
+def _convert_with_progress(path: Path, lang: str) -> Any:
+    bar = st.progress(0.0, text=t("waiting_gpu", lang))
     pages = {"done": 0, "total": 0}
 
     def on_page(done: int, total: int) -> None:  # runs in the worker thread: no st calls here
         pages.update(done=done, total=total)
 
-    conv = _converter(MODEL)
+    with st.spinner(t("model_loading", lang)):
+        conv = _converter(MODEL)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(converter.convert, conv, path, MODEL, on_page)
         while wait([future], timeout=0.25).not_done:
             if pages["total"]:
-                text = f"Seite {pages['done']}/{pages['total']}"
+                text = t("page_progress", lang, done=pages["done"], total=pages["total"])
                 bar.progress(pages["done"] / pages["total"], text=text)
     bar.empty()
     return future.result()
 
 
-def _extract(upload: UploadedFile) -> None:
+def _extract(cfg: Config, upload: UploadedFile, lang: str) -> None:
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
         tmp.write(upload.getvalue())
     path = Path(tmp.name)
     try:
-        doc = _convert_with_progress(path)
+        doc = _convert_with_progress(path, lang)
     except converter.ConversionFailed as exc:
-        st.session_state.pop("result", None)
-        st.error(str(exc))
+        _state().pop("result", None)
+        st.error(t(exc.key, lang, **exc.fmt))
         return
     finally:
         path.unlink(missing_ok=True)
-    st.session_state["result"] = {
-        "names": core.download_names(upload.name),
-        "tables": core.summarize_tables(doc),
-        "xlsx": core.to_xlsx(doc),
-        "md": core.to_markdown(doc),
-        "json": core.to_json(doc),
-    }
+    try:
+        tables = core.summarize_tables(doc)
+        _state()["result"] = {
+            "names": core.download_names(upload.name),
+            "tables": tables,
+            "xlsx": core.to_xlsx(doc),
+            "md": core.to_markdown(doc),
+            "json": core.to_json(doc),
+        }
+    except Exception as exc:  # e.g. openpyxl rejects control characters; no trace in the UI
+        _log.error("export failed: %s", type(exc).__name__)
+        _state().pop("result", None)
+        st.error(t("err_failed", lang))
+        return
+    usage.log_event(
+        cfg.data_dir, "run", _state()["user"], model=MODEL, pages=len(doc.pages), tables=len(tables)
+    )
 
 
-def _show_tables(tables: list[core.TableSummary]) -> None:
-    for t in tables:
-        page = f"S.{t.page} " if t.page is not None else ""
-        caption = f" · {t.caption}" if t.caption else ""
-        st.markdown(f"**{page}Tab.{t.index}** · {t.rows} Zeilen, {t.cols} Spalten{caption}")
-        st.dataframe(t.frame, hide_index=True)  # pyright: ignore[reportUnknownMemberType]
+def _show_tables(tables: list[core.TableSummary], lang: str) -> None:
+    for tab in tables:
+        page = t("page_prefix", lang, page=tab.page) if tab.page is not None else ""
+        caption = f" · {tab.caption}" if tab.caption else ""
+        fmt = {"page": page, "index": tab.index, "rows": tab.rows, "cols": tab.cols}
+        st.markdown(t("table_line", lang, caption=caption, **fmt))
+        st.dataframe(tab.frame, hide_index=True)  # pyright: ignore[reportUnknownMemberType]
 
 
-def _show_result(result: dict[str, Any]) -> None:
+def _show_result(result: dict[str, Any], lang: str) -> None:
     tables: list[core.TableSummary] = result["tables"]
     n = len(tables)
     if n:
-        st.success(f"{n} Tabelle{'n' if n != 1 else ''} gefunden")
+        st.success(t("table_found", lang) if n == 1 else t("tables_found", lang, n=n))
     else:
-        st.info("Keine Tabellen gefunden")
-    tab_tables, tab_md, tab_json = st.tabs(["Tabellen", "Markdown", "JSON"])
+        st.info(t("no_tables", lang))
+    tab_tables, tab_md, tab_json = st.tabs([t("tab_tables", lang), "Markdown", "JSON"])
     with tab_tables:
-        _show_tables(tables)
+        _show_tables(tables, lang)
     with tab_md:
         st.code(result["md"], language="markdown")
     with tab_json:
@@ -101,17 +181,21 @@ def _show_result(result: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="KI-Tabellen", layout="wide")
-    _sidebar()
-    st.header("Dokument hochladen")
-    upload = st.file_uploader("PDF-Dokument", type=["pdf"])
+    load_dotenv()
+    cfg = load_config(os.environ)
+    lang = _state().setdefault("ui_lang", DEFAULT_LANG)
+    st.set_page_config(page_title=t("app_title", lang), layout="wide")
+    _login_gate(cfg, lang)
+    _sidebar(cfg, lang)
+    st.header(t("upload_header", lang))
+    upload = st.file_uploader(t("upload_label", lang), type=["pdf"])
     if upload is None:
-        st.session_state.pop("result", None)
+        _state().pop("result", None)
         return
-    if st.button("Tabellen extrahieren", key="extract", type="primary"):
-        _extract(upload)
-    if "result" in st.session_state:
-        _show_result(st.session_state["result"])
+    if st.button(t("extract", lang), key="extract", type="primary"):
+        _extract(cfg, upload, lang)
+    if "result" in _state():
+        _show_result(_state()["result"], lang)
 
 
 main()

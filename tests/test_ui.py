@@ -1,5 +1,6 @@
-"""PRD M1 criteria 4-7 and edge cases, driven through AppTest with a faked Docling converter."""
+"""PRD M1 criteria 4-7 and M2 criteria 1-4 via AppTest with a faked Docling converter."""
 
+import json
 import os
 import signal
 from pathlib import Path
@@ -14,9 +15,19 @@ from huggingface_hub.errors import LocalEntryNotFoundError
 from streamlit.delta_generator import DeltaGenerator
 from streamlit.testing.v1 import AppTest
 
-from app import converter
+from app import auth, converter, core, usage
 
 UI = str(Path(__file__).parents[1] / "src" / "app" / "ui.py")
+ADMIN, GUEST = "T. Hein", "Gast"
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Users "T. Hein" (admin, password "pw") and "Gast" (password "gast") in a temp data dir."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USERS", ADMIN)
+    auth.ensure_seeded(tmp_path, {"SEED_PW_HEIN": "pw", "SEED_PW_GAST": "gast"})
+    return tmp_path
 
 
 class FakeConverter:
@@ -74,8 +85,15 @@ def downloads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return names
 
 
+def _app(user: str | None = ADMIN) -> AppTest:
+    at = AppTest.from_file(UI, default_timeout=10)
+    if user:
+        at.session_state["user"] = user
+    return at.run()
+
+
 def _run(name: str = "bericht.pdf") -> AppTest:
-    at = AppTest.from_file(UI, default_timeout=10).run()
+    at = _app()
     at.file_uploader[0].upload(name, b"%PDF-1.7 fake", "application/pdf").run()
     at.button(key="extract").click().run()
     return at
@@ -142,9 +160,59 @@ def test_exit_button_sends_sigterm_to_own_pid(
     install(FakeConverter(three_table_doc))
     calls: list[tuple[int, int]] = []
     monkeypatch.setattr("os.kill", lambda pid, sig: calls.append((pid, sig)))
-    at = AppTest.from_file(UI).run()
+    at = _app()
     at.sidebar.button(key="exit").click().run()
+    assert calls == []  # M2 criterion 2: confirm step first
+    at.sidebar.button(key="exit_no").click().run()
+    assert calls == []
+    assert "exit_yes" not in [b.key for b in at.sidebar.button]
+    at.sidebar.button(key="exit").click().run()
+    at.sidebar.button(key="exit_yes").click().run()
     assert calls == [(os.getpid(), signal.SIGTERM)]
+
+
+def test_exit_button_is_admin_only() -> None:
+    at = _app(GUEST)
+    assert not [b for b in at.sidebar.button if b.key == "exit"]
+
+
+def _login(at: AppTest, user: str, password: str) -> AppTest:
+    at.text_input(key="username").input(user)
+    at.text_input(key="password").input(password)
+    return at.button(key="login").click().run()
+
+
+def test_without_login_only_the_login_form_renders() -> None:
+    at = _app(None)
+    assert not at.exception
+    assert not at.file_uploader
+    assert not at.sidebar.button
+    at = _login(at, ADMIN, "falsch")
+    assert at.error
+    assert not at.file_uploader
+    at = _login(at, ADMIN, "pw")
+    assert not at.error
+    assert at.file_uploader
+
+
+def test_language_switch_to_english() -> None:
+    at = _app()
+    assert at.header[0].value == "Dokument hochladen"
+    at.sidebar.button(key="lang").click().run()
+    assert at.header[0].value == "Upload document"
+
+
+def test_run_appends_one_usage_record_without_file_name(
+    install: Any, three_table_doc: DoclingDocument, data_dir: Path
+) -> None:
+    install(FakeConverter(three_table_doc))
+    _run("geheimer_bericht.pdf")
+    text = (data_dir / usage.FILE_NAME).read_text(encoding="utf-8")
+    record = json.loads(text)
+    assert set(record) == {"ts", "event", "user", "model", "pages", "tables"}
+    assert (record["user"], record["model"], record["tables"]) == (ADMIN, converter.MODEL_2B, 3)
+    assert record["pages"] == 2
+    assert "geheim" not in text
 
 
 def test_unexpected_error_shows_message_without_trace(install: Any) -> None:
@@ -153,3 +221,18 @@ def test_unexpected_error_shows_message_without_trace(install: Any) -> None:
     assert not at.exception
     assert "Die Verarbeitung ist fehlgeschlagen." in _texts(at)
     assert "CUDA" not in _texts(at)
+
+
+def test_export_error_shows_message_without_trace(
+    install: Any, monkeypatch: pytest.MonkeyPatch, three_table_doc: DoclingDocument
+) -> None:
+    install(FakeConverter(three_table_doc))
+
+    def boom(_doc: DoclingDocument) -> bytes:
+        raise ValueError("illegal character \x07 in cell")
+
+    monkeypatch.setattr(core, "to_xlsx", boom)
+    at = _run()
+    assert not at.exception
+    assert "Die Verarbeitung ist fehlgeschlagen." in _texts(at)
+    assert not at.get("download_button")

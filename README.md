@@ -6,15 +6,17 @@ Streamlit app that extracts tables from a private PDF on our own GPU with IBM Gr
 the upload is written to a temp file and deleted after processing. Spec and milestone status:
 [PRD.md](PRD.md).
 
-Status: M1 (PDF to tables, model Granite Docling V2 2B). Login, model choice and other input
-formats follow in M2 and M3.
+Status: M1 (PDF to tables, model Granite Docling V2 2B) and M2 (login, admin exit, German/English
+UI, usage log). Model choice and other input formats follow in M3.
 
 ## Setup
 
 Requirements: [uv](https://docs.astral.sh/uv/), git, an NVIDIA GPU with CUDA.
 
 1. `uv sync && uv run pre-commit install`
-2. First run only: the model weights (`ibm-granite`, preset `granite_docling_v2_2b`) are
+2. `cp .env.example .env` and set at least one `SEED_PW_*` password: on the first start the
+   accounts are hashed into `data/users.json` (delete that file to re-seed).
+3. First run only: the model weights (`ibm-granite`, preset `granite_docling_v2_2b`) are
    downloaded from Hugging Face into the local cache on the first conversion. Without network
    and without cached weights the app shows an error naming the missing model.
 
@@ -25,8 +27,13 @@ CUDA_VISIBLE_DEVICES=1 uv run streamlit run src/app/ui.py
 ```
 
 Open <http://localhost:8570/tbl/>. Port, path (`baseUrlPath = "tbl"`), upload limit (50 MB) and
-the house theme are set in [.streamlit/config.toml](.streamlit/config.toml). The sidebar button
-**Beenden** stops the app's own process (SIGTERM to its PID).
+the house theme are set in [.streamlit/config.toml](.streamlit/config.toml). Sign in first. For
+users in `ADMIN_USERS` the sidebar shows **App beenden**; after a Yes/No confirm it stops the
+app's own process (SIGTERM to its PID). The sidebar also switches the UI between German and
+English.
+
+Each completed run appends one line to `data/usage.jsonl`: time, user, model, page count and
+table count; no file name or content.
 
 Use: upload one PDF, click **Tabellen extrahieren**, watch the page progress, check the tables in
 the tabs, download `<name>_tabellen.xlsx`, `<name>.md` or `<name>.json`. Sheets are named
@@ -36,15 +43,21 @@ the tabs, download `<name>_tabellen.xlsx`, `<name>.md` or `<name>.json`. Sheets 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `CUDA_VISIBLE_DEVICES` | `1` (set in the launch command) | GPU the model runs on |
+| `CUDA_VISIBLE_DEVICES` | `1` (set by the app if unset) | GPU the model runs on |
+| `SEED_PW_HEIN`, `SEED_PW_GAST`, `SEED_PW_BRENK` | none | First-start passwords for the accounts |
+| `ADMIN_USERS` | `T. Hein` | Comma-separated users who see the exit button |
+| `DATA_DIR` | `<repo>/data` | Folder for `users.json` and `usage.jsonl` |
 
-The app reads no other keys yet; `.env.example` lists keys as they are added (M2).
+Keys go in `.env` (see [.env.example](.env.example)).
 
 ## Layout
 
 ```
 src/app/core.py       pure logic: table summary, XLSX/Markdown/JSON exports
-src/app/converter.py  Docling adapter: VLM converter per model, conversion lock, error messages
+src/app/converter.py  Docling adapter: VLM converter per model, conversion lock, error keys
+src/app/config.py     env keys (pure);  i18n.py  German/English UI strings (pure)
+src/app/auth.py       user store adapter (bcrypt hashes in data/users.json)
+src/app/usage.py      usage log adapter (data/usage.jsonl)
 src/app/ui.py         Streamlit screen (layout A in PRD.md)
 .streamlit/config.toml  port 8570, /tbl, upload limit, theme
 tests/                offline pytest suite; Docling is faked, documents are synthetic

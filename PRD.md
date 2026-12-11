@@ -42,7 +42,9 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
 
 ### M1 — PDF to tables, end to end
 - **Status:** in progress: criteria 1-7 and edge cases verified by tests/test_core.py,
-  tests/test_ui.py; criterion 8 (manual GPU check) open
+  tests/test_ui.py, tests/test_converter.py (upload limit: `maxUploadSize` in config.toml, no env
+  key); criterion 8 (manual GPU check) open, and it must also confirm that missing weights offline
+  show the model-name error (only tested with a faked exception)
   <!-- planned | in progress | done (verified by: <tests>) -->
 - **Deliverable:** `uv run streamlit run src/app/ui.py` serves layout A on port 8570 under
   `/tbl/`: upload one PDF, click "Tabellen extrahieren", see progress, see found tables, download
@@ -89,7 +91,8 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
 - **Dependencies:** `uv add docling streamlit openpyxl pandas`.
 
 ### M2 — Login, admin exit, German UI, usage counts
-- **Status:** planned
+- **Status:** done (verified by: tests/test_ui.py, tests/test_config_auth.py, tests/test_usage.py,
+  tests/test_i18n.py)
 - **Deliverable:** translator's `auth.py`, `i18n.py`, `usage.py` adapted; app requires login.
 - **Acceptance criteria:**
   1. Without login only the login form renders; after a valid login the main screen renders.
