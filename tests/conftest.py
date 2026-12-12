@@ -20,6 +20,12 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
 
 
+@pytest.fixture(autouse=True)
+def _ignore_real_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ui.py calls load_dotenv(); the developer's .env must not change test defaults."""
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *_a, **_k: False)  # pyright: ignore[reportUnknownLambdaType]
+
+
 def _table_data(rows: list[list[str]]) -> TableData:
     cells = [
         TableCell(
