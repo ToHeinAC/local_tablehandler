@@ -148,6 +148,23 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
   instead of hanging.
 - **Dependencies:** M2 (login must exist before the app is reachable via nginx).
 
+### M5 — Usage statistics for admins
+- **Status:** done (verified by: tests/test_ui.py, tests/test_usage.py,
+  tests/test_usage_stats.py, tests/test_usage_chart.py)
+- **Deliverable:** local_summarizer's statistics panel adapted: `usage_stats.py` (pure),
+  `usage_chart.py` (plotly), `ui_stats.py`; more usage events.
+- **Acceptance criteria:**
+  1. The usage log records `login_ok`, `login_failed` (empty user), `logout`, `run` (also on
+     error: `status` ok/error, `duration_s`) and `download` (`format` xlsx/md/json); never a
+     password, file name or content.
+  2. Only users in `ADMIN_USERS` see a collapsed **Nutzungsstatistik** expander: period slider
+     (all, 30 days, 7 days), metric (runs, run minutes incl. GPU wait, logins, downloads),
+     split-by-user toggle, KPI tiles, stacked daily bar chart and per-user table.
+  3. Without a log the expander says "Noch keine Nutzungsdaten."
+- **Edge cases:** broken log lines are skipped; beyond eight users the rest share one "Andere"
+  series; user colors stay fixed when the period changes.
+- **Dependencies:** M2.
+
 ## 5. Open risks & assumptions
 - Granite Docling V2 was released 2026-11-30; accuracy figures are self-reported by IBM.
   Revisit if table quality on our documents is poor (trigger: M1 manual check).

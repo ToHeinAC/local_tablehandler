@@ -7,6 +7,7 @@ import logging
 import os
 import signal
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from pathlib import Path
@@ -21,9 +22,10 @@ from streamlit.runtime.uploaded_file_manager import UploadedFile
 from app import auth, converter, core, usage
 from app.config import MODELS, Config, load_config
 from app.i18n import DEFAULT_LANG, LANGUAGES, t
+from app.ui_stats import stats_panel
 
 _MODEL_KEYS = {preset: key for key, preset in MODELS.items()}  # preset -> "2b" / "500m"
-_log = logging.getLogger(__name__)
+_logger = logging.getLogger(__name__)
 
 
 @st.cache_resource(show_spinner=False, max_entries=1)  # switching models drops the other one
@@ -33,6 +35,11 @@ def _converter(model: str) -> DocumentConverter:
 
 def _state() -> Any:
     return st.session_state
+
+
+def _log(cfg: Config, event: str, **fields: Any) -> None:
+    """Append one event for the signed-in user to ``data/usage.jsonl`` (see usage.py)."""
+    usage.log_event(cfg.data_dir, event, _state().get("user", ""), **fields)
 
 
 def _language_toggle(container: Any) -> None:
@@ -61,8 +68,10 @@ def _login_gate(cfg: Config, lang: str) -> None:
             submitted = st.form_submit_button(t("sign_in", lang), type="primary", key="login")
         if submitted and auth.verify(cfg.data_dir, username, password):
             _state()["user"] = username
+            _log(cfg, "login_ok")
             st.rerun()
         elif submitted:
+            usage.log_event(cfg.data_dir, "login_failed", "")  # the typed name may be a password
             st.error(t("bad_credentials", lang))
         _language_toggle(mid)
     st.stop()
@@ -102,6 +111,7 @@ def _sidebar(cfg: Config, lang: str) -> str:
     user = _state()["user"]
     st.sidebar.caption(t("signed_in_as", lang, user=user))
     if st.sidebar.button(t("logout", lang), key="logout"):
+        _log(cfg, "logout")
         _state().clear()
         _state()["ui_lang"] = lang
         st.rerun()
@@ -137,9 +147,12 @@ def _extract(cfg: Config, upload: UploadedFile, model: str, lang: str) -> None:
         tmp.write(upload.getvalue())  # Docling reads the format from content and extension
     path = Path(tmp.name)
     native = fmt in converter.NATIVE
+    used = None if native else model
+    started = time.monotonic()
     try:
         doc = _convert_with_progress(path, fmt, model, lang)
     except converter.ConversionFailed as exc:
+        _log(cfg, "run", model=used, status="error", duration_s=_since(started))
         _state().pop("result", None)
         st.error(t(exc.key, lang, **exc.fmt))
         return
@@ -156,13 +169,18 @@ def _extract(cfg: Config, upload: UploadedFile, model: str, lang: str) -> None:
             "native": native,
         }
     except Exception as exc:  # e.g. openpyxl rejects control characters; no trace in the UI
-        _log.error("export failed: %s", type(exc).__name__)
+        _logger.error("export failed: %s", type(exc).__name__)
+        _log(cfg, "run", model=used, status="error", duration_s=_since(started))
         _state().pop("result", None)
         st.error(t("err_failed", lang))
         return
-    used = None if native else model
-    user = _state()["user"]
-    usage.log_event(cfg.data_dir, "run", user, model=used, pages=len(doc.pages), tables=len(tables))
+    pages = len(doc.pages)
+    seconds = _since(started)
+    _log(cfg, "run", model=used, pages=pages, tables=len(tables), status="ok", duration_s=seconds)
+
+
+def _since(started: float) -> float:
+    return round(time.monotonic() - started, 1)
 
 
 def _show_tables(tables: list[core.TableSummary], lang: str) -> None:
@@ -174,7 +192,7 @@ def _show_tables(tables: list[core.TableSummary], lang: str) -> None:
         st.dataframe(tab.frame, hide_index=True)  # pyright: ignore[reportUnknownMemberType]
 
 
-def _show_result(result: dict[str, Any], lang: str) -> None:
+def _show_result(cfg: Config, result: dict[str, Any], lang: str) -> None:
     tables: list[core.TableSummary] = result["tables"]
     n = len(tables)
     note = f" · {t('no_model', lang)}" if result["native"] else ""
@@ -190,12 +208,22 @@ def _show_result(result: dict[str, Any], lang: str) -> None:
     with tab_json:
         st.code(result["json"], language="json")
     xlsx_name, md_name, json_name = result["names"]
-    col_x, col_m, col_j = st.columns(3)
-    col_x.download_button(
-        "XLSX", result["xlsx"], file_name=xlsx_name, disabled=not n, mime="application/vnd.ms-excel"
-    )
-    col_m.download_button("Markdown", result["md"], file_name=md_name, mime="text/markdown")
-    col_j.download_button("JSON", result["json"], file_name=json_name, mime="application/json")
+    buttons = [
+        ("XLSX", "xlsx", xlsx_name, "application/vnd.ms-excel"),
+        ("Markdown", "md", md_name, "text/markdown"),
+        ("JSON", "json", json_name, "application/json"),
+    ]
+    for col, (label, fmt, name, mime) in zip(st.columns(3), buttons, strict=True):
+        col.download_button(
+            label,
+            result[fmt],
+            file_name=name,
+            mime=mime,
+            disabled=fmt == "xlsx" and not n,
+            on_click=_log,
+            args=(cfg, "download"),
+            kwargs={"format": fmt},
+        )
 
 
 def main() -> None:
@@ -205,6 +233,8 @@ def main() -> None:
     st.set_page_config(page_title=t("app_title", lang), layout="wide")
     _login_gate(cfg, lang)
     model = _sidebar(cfg, lang)
+    if _state()["user"] in cfg.admins:
+        stats_panel(cfg.data_dir, lang)
     st.header(t("upload_header", lang))
     upload = st.file_uploader(t("upload_label", lang), type=list(converter.FORMATS))
     if upload is None:
@@ -213,7 +243,7 @@ def main() -> None:
     if st.button(t("extract", lang), key="extract", type="primary"):
         _extract(cfg, upload, model, lang)
     if "result" in _state():
-        _show_result(_state()["result"], lang)
+        _show_result(cfg, _state()["result"], lang)
 
 
 main()

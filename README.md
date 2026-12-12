@@ -7,7 +7,8 @@ the upload is written to a temp file and deleted after processing. Spec and mile
 [PRD.md](PRD.md).
 
 Status: M1 (PDF to tables), M2 (login, admin exit, German/English UI, usage log) and M3 (model
-choice 2B/500M, PDF, images, DOCX, XLSX, PPTX and HTML input).
+choice 2B/500M, PDF, images, DOCX, XLSX, PPTX and HTML input) and M5 (usage statistics for
+admins).
 
 ## Setup
 
@@ -35,8 +36,11 @@ users in `ADMIN_USERS` the sidebar shows **App beenden**; after a Yes/No confirm
 app's own process (SIGTERM to its PID). The sidebar also switches the UI between German and
 English.
 
-Each completed run appends one line to `data/usage.jsonl`: time, user, model (`null` for runs
-without a model), page count and table count; no file name or content.
+`data/usage.jsonl` gets one line per sign-in (failed ones without the typed name), sign-out, run (time, user,
+model or `null` for runs without a model, page and table count, `status` ok/error,
+`duration_s`) and download (`format`); no password, file name or content. Admins see a
+collapsed **Nutzungsstatistik** expander above the upload: period, metric (runs, run minutes
+incl. GPU wait, logins, downloads), split by user, KPI tiles, a daily bar chart and a per-user table.
 
 Use: pick the model in the sidebar (**Genau (2B)** or **Schnell (500M)**), upload one PDF, image
 (PNG, JPG, TIFF), DOCX, XLSX, PPTX or HTML file, click **Tabellen extrahieren**, watch the page
@@ -67,6 +71,8 @@ src/app/converter.py  Docling adapter: accepted formats, converter per model, lo
 src/app/config.py     env keys (pure);  i18n.py  German/English UI strings (pure)
 src/app/auth.py       user store adapter (bcrypt hashes in data/users.json)
 src/app/usage.py      usage log adapter (data/usage.jsonl)
+src/app/usage_stats.py  pure aggregation of the usage log; usage_chart.py  plotly bar chart
+src/app/ui_stats.py   admin-only Nutzungsstatistik panel
 src/app/ui.py         Streamlit screen (layout A in PRD.md)
 .streamlit/config.toml  port 8570, /tbl, upload limit, theme
 tests/                offline pytest suite; Docling is faked, documents are synthetic

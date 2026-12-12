@@ -241,8 +241,18 @@ def test_run_appends_one_usage_record_without_file_name(
     _run("geheimer_bericht.pdf")
     text = (data_dir / usage.FILE_NAME).read_text(encoding="utf-8")
     record = json.loads(text)
-    assert set(record) == {"ts", "event", "user", "model", "pages", "tables"}
+    assert set(record) == {
+        "ts",
+        "event",
+        "user",
+        "model",
+        "pages",
+        "tables",
+        "status",
+        "duration_s",
+    }
     assert (record["user"], record["model"], record["tables"]) == (ADMIN, MODEL_2B, 3)
+    assert record["status"] == "ok"
     assert record["pages"] == 2
     assert "geheim" not in text
 
@@ -413,3 +423,58 @@ def test_upload_named_only_by_its_extension_converts(
     assert not at.exception
     assert "3 Tabellen gefunden" in _texts(at)
     assert fake.paths[0].suffix == ".pdf"
+
+
+def _events(data_dir: Path) -> list[dict[str, Any]]:
+    return usage.read_events(data_dir)
+
+
+def test_sign_in_and_out_are_logged(data_dir: Path) -> None:
+    at = _login(_app(None), ADMIN, "falsch")
+    at = _login(at, ADMIN, "pw")
+    at.sidebar.button(key="logout").click().run()
+    logged = [(e["event"], e["user"]) for e in _events(data_dir)]
+    assert logged == [("login_failed", ""), ("login_ok", ADMIN), ("logout", ADMIN)]  # no typed name
+    assert "falsch" not in (data_dir / usage.FILE_NAME).read_text(encoding="utf-8")
+
+
+def test_failed_run_is_logged_as_error(install: Any, data_dir: Path) -> None:
+    install(FakeConverter(None, error=ConversionError("kaputt")))
+    _run()
+    (record,) = _events(data_dir)
+    assert (record["event"], record["status"], record["model"]) == ("run", "error", MODEL_2B)
+    assert record["duration_s"] >= 0
+
+
+def test_download_is_logged_with_its_format(
+    install: Any, three_table_doc: DoclingDocument, data_dir: Path
+) -> None:
+    install(FakeConverter(three_table_doc))
+    at = _run()
+    at.get("download_button")[1].click().run()  # pyright: ignore[reportAttributeAccessIssue]
+    assert [(e["event"], e.get("format")) for e in _events(data_dir)][-1] == ("download", "md")
+
+
+def _seed_log(data_dir: Path) -> None:
+    usage.log_event(data_dir, "login_ok", GUEST)
+    usage.log_event(data_dir, "run", GUEST, model=None, status="ok", duration_s=90.0)
+    usage.log_event(data_dir, "login_failed", "Tippfehler")
+
+
+def test_usage_statistics_are_admin_only(data_dir: Path) -> None:
+    _seed_log(data_dir)
+    assert "Nutzungsstatistik" not in [e.label for e in _app(GUEST).expander]
+    at = _app()
+    assert "Nutzungsstatistik" in [e.label for e in at.expander]
+    assert at.get("plotly_chart")
+    assert {m.label for m in at.metric} >= {"Aktive Benutzer", "Läufe"}
+    assert any(GUEST in str(df.value) for df in at.dataframe)
+    at.select_slider(key="stats_period").set_value("period_week").run()
+    at.selectbox(key="stats_metric").set_value("minutes").run()
+    at.toggle(key="stats_by_user").set_value(False).run()
+    assert not at.exception
+    assert at.get("plotly_chart")
+
+
+def test_usage_statistics_without_a_log_say_so() -> None:
+    assert any("Noch keine Nutzungsdaten" in i.value for i in _app().info)
