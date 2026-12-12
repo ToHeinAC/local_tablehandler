@@ -81,6 +81,16 @@ def test_gpu_defaults_to_1_but_keeps_an_explicit_choice(monkeypatch: pytest.Monk
     assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
 
 
+def test_hub_kernels_are_off_but_keep_an_explicit_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """transformers fetches GPU kernels from the Hub unless USE_HUB_KERNELS says no."""
+    monkeypatch.delenv("USE_HUB_KERNELS", raising=False)
+    converter.build_converter(MODEL_2B)
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    converter.build_converter(MODEL_2B)
+    assert os.environ["USE_HUB_KERNELS"] == "YES"
+
+
 def test_models_load_from_local_models_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("MODELS_DIR", raising=False)
     default = converter.build_converter(MODEL_2B).format_to_options[F.PDF].pipeline_options

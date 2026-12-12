@@ -55,9 +55,11 @@ def build_converter(model: str) -> DocumentConverter:
 
     The VLM pipeline (inline engine) loads the model on the first PDF or image, not here.
     GPU 1 is the default; CUDA reads the variable when the model first runs, after this call.
-    Weights come only from ``MODELS_DIR`` (default ``<repo>/../models``), never from the network.
+    Weights come only from ``MODELS_DIR`` (default ``<repo>/../models``), never from the network;
+    Hub kernels are off, so the model runs with transformers' built-in PyTorch code.
     """
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "1")
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")  # else transformers fetches GPU kernels online
     vlm = VlmConvertOptions.from_preset(model)  # pyright: ignore[reportUnknownMemberType]
     options = VlmPipelineOptions(vlm_options=vlm, artifacts_path=_models_dir())
     return DocumentConverter(

@@ -20,7 +20,8 @@ Requirements: [uv](https://docs.astral.sh/uv/), git, an NVIDIA GPU with CUDA.
    and `granite_docling_v2_500m`) into `../models/` (or `MODELS_DIR`):
    `uv run docling-tools models download -o ../models granite_docling_v2_2b granite_docling_v2_500m`.
    The app loads them only from there and never downloads; a missing model is shown as an error
-   naming it.
+   naming it. It also sets `USE_HUB_KERNELS=NO` (unless set), so transformers doesn't fetch GPU
+   kernels from the Hub either: the app needs no network at all.
 
 ## Run
 
