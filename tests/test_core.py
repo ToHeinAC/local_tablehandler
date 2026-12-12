@@ -57,3 +57,18 @@ def test_download_names() -> None:
 
 def test_no_tables_gives_empty_xlsx(doc_factory: Callable[..., DoclingDocument]) -> None:
     assert to_xlsx(doc_factory([])) == b""
+
+
+def test_repeated_header_names_become_unique(doc_factory: Callable[..., DoclingDocument]) -> None:
+    """A header cell spanning two columns (StrlSchV Anlage 11) repeats its name."""
+    doc = doc_factory([(1, [["Nuklid", "Ci", "Ci", "Ci"], ["H-3", "1", "2", "3"]], None)])
+    (table,) = summarize_tables(doc)
+    assert list(table.frame.columns) == ["Nuklid", "Ci", "Ci (2)", "Ci (3)"]
+    sheet = pd.read_excel(io.BytesIO(to_xlsx(doc)), sheet_name=None)["S1_T1"]
+    assert list(sheet.columns) == ["Nuklid", "Ci", "Ci (2)", "Ci (3)"]
+
+
+def test_numbering_skips_names_already_taken(doc_factory: Callable[..., DoclingDocument]) -> None:
+    doc = doc_factory([(1, [["Ci", "Ci (2)", "Ci"], ["1", "2", "3"]], None)])
+    (table,) = summarize_tables(doc)
+    assert list(table.frame.columns) == ["Ci", "Ci (2)", "Ci (3)"]

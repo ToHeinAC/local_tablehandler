@@ -35,12 +35,26 @@ def summarize_tables(doc: DoclingDocument) -> list[TableSummary]:
         page = table.prov[0].page_no if table.prov else None
         counts[page] = counts.get(page, 0) + 1
         frame = table.export_to_dataframe(doc=doc)
+        frame.columns = _unique(frame.columns)
         caption = table.caption_text(doc)
         out.append(
             TableSummary(
                 page, counts[page], table.data.num_rows, table.data.num_cols, caption, frame
             )
         )
+    return out
+
+
+def _unique(names: pd.Index) -> list[str]:
+    """Number repeats ``Ci``, ``Ci (2)``: a header cell spanning columns repeats its text, and
+    Streamlit's table view rejects duplicate column names."""
+    out: list[str] = []
+    for name in map(str, names):
+        candidate, n = name, 1
+        while candidate in out:
+            n += 1
+            candidate = f"{name} ({n})"
+        out.append(candidate)
     return out
 
 

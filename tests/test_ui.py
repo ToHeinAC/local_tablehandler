@@ -478,3 +478,10 @@ def test_usage_statistics_are_admin_only(data_dir: Path) -> None:
 
 def test_usage_statistics_without_a_log_say_so() -> None:
     assert any("Noch keine Nutzungsdaten" in i.value for i in _app().info)
+
+
+def test_table_with_repeated_header_names_renders(install: Any, doc_factory: Any) -> None:
+    install(FakeConverter(doc_factory([(1, [["Ci", "Ci"], ["1", "2"]], None)])))
+    at = _run()
+    assert not at.exception
+    assert at.dataframe
