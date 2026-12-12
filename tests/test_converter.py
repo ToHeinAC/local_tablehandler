@@ -19,6 +19,7 @@ from docling.pipeline.vlm_pipeline import VlmPipeline
 from docling_core.types.doc.document import DoclingDocument
 from docx import Document
 from openpyxl import Workbook
+from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
 
@@ -80,6 +81,16 @@ def test_gpu_defaults_to_1_but_keeps_an_explicit_choice(monkeypatch: pytest.Monk
     assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
 
 
+def test_models_load_from_local_models_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("MODELS_DIR", raising=False)
+    default = converter.build_converter(MODEL_2B).format_to_options[F.PDF].pipeline_options
+    assert default.artifacts_path == Path(__file__).resolve().parents[2] / "models"  # pyright: ignore[reportOptionalMemberAccess]
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    for fmt in (F.PDF, F.IMAGE):
+        options = converter.build_converter(MODEL_2B).format_to_options[fmt].pipeline_options
+        assert options.artifacts_path == tmp_path  # pyright: ignore[reportOptionalMemberAccess]
+
+
 def test_upload_limit_is_50_mb() -> None:
     config = Path(__file__).parents[1] / ".streamlit" / "config.toml"
     assert tomllib.loads(config.read_text())["server"]["maxUploadSize"] == 50
@@ -105,6 +116,12 @@ def _pptx(path: Path) -> Path:
 def _html(path: Path) -> Path:
     path.write_text("<table><tr><th>Jahr</th></tr><tr><td>2026</td></tr></table>")
     return path
+
+
+def _png() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, format="PNG")
+    return buf.getvalue()
 
 
 def _run(conv: DocumentConverter, path: Path, fmt: InputFormat) -> DoclingDocument:
@@ -155,3 +172,19 @@ def test_broken_file_is_unreadable(conv: DocumentConverter, tmp_path: Path) -> N
     with pytest.raises(converter.ConversionFailed) as err:
         _run(conv, broken, F.DOCX)
     assert (err.value.key, err.value.fmt) == ("err_unreadable", {"kind": "DOCX"})
+
+
+@pytest.mark.parametrize("folder", ["empty", "absent"])
+def test_model_missing_from_models_dir_is_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str
+) -> None:
+    """Real VLM pipeline, offline: weights not in MODELS_DIR -> model-name error, no download."""
+    models = tmp_path / folder
+    if folder == "empty":
+        models.mkdir()
+    monkeypatch.setenv("MODELS_DIR", str(models))
+    png = tmp_path / "scan.png"
+    png.write_bytes(_png())
+    with pytest.raises(converter.ConversionFailed) as err:
+        _run(converter.build_converter(MODEL_2B), png, F.IMAGE)
+    assert (err.value.key, err.value.fmt) == ("err_model_missing", {"model": MODEL_2B})

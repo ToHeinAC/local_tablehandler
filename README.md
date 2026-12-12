@@ -16,10 +16,11 @@ Requirements: [uv](https://docs.astral.sh/uv/), git, an NVIDIA GPU with CUDA.
 1. `uv sync && uv run pre-commit install`
 2. `cp .env.example .env` and set at least one `SEED_PW_*` password: on the first start the
    accounts are hashed into `data/users.json` (delete that file to re-seed).
-3. First run only: the model weights (`ibm-granite`, presets `granite_docling_v2_2b` and
-   `granite_docling_v2_500m`) are downloaded from Hugging Face into the local cache on the first
-   PDF or image conversion with that model. Without network and without cached weights the app
-   shows an error naming the missing model.
+3. Once per server: download the model weights (`ibm-granite`, presets `granite_docling_v2_2b`
+   and `granite_docling_v2_500m`) into `../models/` (or `MODELS_DIR`):
+   `uv run docling-tools models download -o ../models granite_docling_v2_2b granite_docling_v2_500m`.
+   The app loads them only from there and never downloads; a missing model is shown as an error
+   naming it.
 
 ## Run
 
@@ -53,6 +54,7 @@ whose content doesn't match its extension is rejected.
 | `ADMIN_USERS` | `T. Hein` | Comma-separated users who see the exit button |
 | `DATA_DIR` | `<repo>/data` | Folder for `users.json` and `usage.jsonl` |
 | `DEFAULT_MODEL` | `2b` | Preselected model: `2b` or `500m` |
+| `MODELS_DIR` | `<repo>/../models` | Folder with the downloaded model weights |
 
 Keys go in `.env` (see [.env.example](.env.example)).
 

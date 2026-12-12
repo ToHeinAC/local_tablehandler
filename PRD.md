@@ -22,7 +22,8 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
 
 ## 3. Constraints
 - Everything local: documents and model inference never leave the server. Model weights are
-  downloaded once from Hugging Face (`ibm-granite`), then used from the local cache.
+  downloaded once from Hugging Face (`ibm-granite`) into `../models/` (`MODELS_DIR`), and the
+  app loads them only from there.
 - Model access only through Docling presets `granite_docling_v2_2b` and `granite_docling_v2_500m`
   (VLM pipeline, inline engine). These apply to PDFs and images; DOCX, XLSX, PPTX and HTML go
   through Docling's native parsers without a model.
@@ -43,8 +44,8 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
 ### M1 — PDF to tables, end to end
 - **Status:** in progress: criteria 1-7 and edge cases verified by tests/test_core.py,
   tests/test_ui.py, tests/test_converter.py (upload limit: `maxUploadSize` in config.toml, no env
-  key); criterion 8 (manual GPU check) open, and it must also confirm that missing weights offline
-  show the model-name error (only tested with a faked exception)
+  key); criterion 8 (manual GPU check) open; missing weights (empty or absent `MODELS_DIR`) show the
+  model-name error, tested offline with the real VLM pipeline in tests/test_converter.py
   <!-- planned | in progress | done (verified by: <tests>) -->
 - **Deliverable:** `uv run streamlit run src/app/ui.py` serves layout A on port 8570 under
   `/tbl/`: upload one PDF, click "Tabellen extrahieren", see progress, see found tables, download
@@ -86,7 +87,7 @@ like local_summarizer and local_translator and is listed in local_app-orchestrat
     trace in the UI, temp file deleted.
   - File above `MAX_UPLOAD_MB` (default 50): rejected by Streamlit (`maxUploadSize`) before
     processing.
-  - Model weights not cached and no network: error message naming the missing model.
+  - Model weights not in `MODELS_DIR`: error message naming the missing model.
   - Two tables with the same page and index cannot occur; sheet names stay ≤ 31 characters.
 - **Dependencies:** `uv add docling streamlit openpyxl pandas`.
 

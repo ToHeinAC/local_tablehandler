@@ -175,8 +175,11 @@ def test_corrupt_file_shows_error_and_deletes_temp(install: Any) -> None:
     assert not fake.paths[0].exists()  # criterion 5, failure path
 
 
-def test_missing_model_is_named(install: Any) -> None:
-    install(FakeConverter(None, LocalEntryNotFoundError("offline")))
+@pytest.mark.parametrize(
+    "error", [LocalEntryNotFoundError("offline"), FileNotFoundError("not in models dir")]
+)
+def test_missing_model_is_named(install: Any, error: Exception) -> None:
+    install(FakeConverter(None, error))
     at = _run()
     assert MODEL_2B in _texts(at)
 

@@ -15,6 +15,9 @@ from docling.pipeline.vlm_pipeline import VlmPipeline
 from docling_core.types.doc.document import DoclingDocument
 from huggingface_hub.errors import LocalEntryNotFoundError
 
+# Where `docling-tools models download -o` put the weights (repo id with / -> --, one folder each).
+DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[3] / "models"
+
 _F = InputFormat
 FORMATS = {  # accepted upload extension -> the Docling format its content must have
     "pdf": _F.PDF,
@@ -43,15 +46,20 @@ class ConversionFailed(Exception):
         self.key, self.fmt = key, fmt
 
 
+def _models_dir() -> Path:
+    return Path(os.environ.get("MODELS_DIR", "").strip() or DEFAULT_MODELS_DIR)
+
+
 def build_converter(model: str) -> DocumentConverter:
     """Converter for the accepted formats; PDFs and images use the Granite Docling preset ``model``.
 
     The VLM pipeline (inline engine) loads the model on the first PDF or image, not here.
     GPU 1 is the default; CUDA reads the variable when the model first runs, after this call.
+    Weights come only from ``MODELS_DIR`` (default ``<repo>/../models``), never from the network.
     """
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "1")
     vlm = VlmConvertOptions.from_preset(model)  # pyright: ignore[reportUnknownMemberType]
-    options = VlmPipelineOptions(vlm_options=vlm)
+    options = VlmPipelineOptions(vlm_options=vlm, artifacts_path=_models_dir())
     return DocumentConverter(
         allowed_formats=list(dict.fromkeys(FORMATS.values())),
         format_options={
@@ -80,10 +88,12 @@ def convert(
         if isinstance(event, PageCompletedProgress):
             on_page(event.completed_pages, event.total_pages)
 
+    if fmt not in NATIVE and not _models_dir().is_dir():  # Docling would raise a bare RuntimeError
+        raise ConversionFailed("err_model_missing", model=model)
     with LOCK:
         try:
             result = conv.convert(path, progress_callback=progress)
-        except LocalEntryNotFoundError as exc:
+        except (LocalEntryNotFoundError, FileNotFoundError) as exc:
             raise ConversionFailed("err_model_missing", model=model) from exc
         except BaseError as exc:
             raise unreadable from exc
