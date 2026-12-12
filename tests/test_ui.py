@@ -3,6 +3,8 @@
 import json
 import os
 import signal
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -325,6 +327,39 @@ def test_each_format_runs_with_its_docling_format(
     assert fake.paths[0].suffix == f".{ext}"  # the temp file keeps the extension Docling reads
     assert ("3 Tabellen gefunden · ohne KI-Modell" in _texts(at)) == native
     assert downloads[-3:] == ["datei_tabellen.xlsx", "datei.md", "datei.json"]
+
+
+@pytest.mark.parametrize(("ext", "spins"), [("pdf", True), ("png", True), ("docx", False)])
+def test_spinner_runs_while_the_model_works(
+    install: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    three_table_doc: DoclingDocument,
+    ext: str,
+    spins: bool,
+) -> None:
+    active: list[str] = []
+    seen: list[list[str]] = []  # spinner texts active when Docling converts
+
+    @contextmanager
+    def spinner(text: str = "", **_kwargs: Any) -> Iterator[None]:
+        active.append(text)
+        try:
+            yield
+        finally:
+            active.pop()
+
+    monkeypatch.setattr(st, "spinner", spinner)
+    fake = FakeConverter(three_table_doc)
+    real = fake.convert
+
+    def convert(source: Path, progress_callback: Any = None) -> Any:
+        seen.append(list(active))
+        return real(source, progress_callback)
+
+    monkeypatch.setattr(fake, "convert", convert)
+    install(fake)
+    _run(f"datei.{ext}")
+    assert seen == [["KI-Modell arbeitet …"] if spins else []]
 
 
 def test_file_of_another_format_is_rejected(install: Any, three_table_doc: DoclingDocument) -> None:

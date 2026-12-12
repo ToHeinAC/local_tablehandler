@@ -8,6 +8,7 @@ import os
 import signal
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -117,10 +118,10 @@ def _convert_with_progress(path: Path, fmt: InputFormat, model: str, lang: str) 
     def on_page(done: int, total: int) -> None:  # runs in the worker thread: no st calls here
         pages.update(done=done, total=total)
 
-    with st.spinner(t("model_loading", lang)):
-        conv = _converter(model)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(converter.convert, conv, path, fmt, model, on_page)
+    # The model loads on the first PDF or image and then works page by page: spin all along.
+    busy = nullcontext() if fmt in converter.NATIVE else st.spinner(t("model_working", lang))
+    with busy, ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(converter.convert, _converter(model), path, fmt, model, on_page)
         while wait([future], timeout=0.25).not_done:
             if pages["total"]:
                 text = t("page_progress", lang, done=pages["done"], total=pages["total"])

@@ -29,7 +29,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "exit_confirm": {"de": "App wirklich beenden?", "en": "Really stop the app?"},
     "yes": {"de": "Ja", "en": "Yes"},
     "no": {"de": "Nein", "en": "No"},
-    "model_loading": {"de": "Modell wird geladen …", "en": "Loading model …"},
+    "model_working": {"de": "KI-Modell arbeitet …", "en": "AI model is working …"},
     # main
     "upload_header": {"de": "Dokument hochladen", "en": "Upload document"},
     "upload_label": {
